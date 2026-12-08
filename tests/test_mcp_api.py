@@ -240,3 +240,21 @@ def test_rota_devolve_o_mesmo_que_a_execucao_direta(banco, rotulo, consulta):
     cur.close()
     assert pela_rota["colunas"] == colunas
     assert pela_rota["linhas"] == direto
+
+
+def test_servidor_sobe_sem_log_de_acesso(monkeypatch):
+    """O log de acesso do uvicorn vem LIGADO por padrão e grava IP + URL de cada
+    requisição — e a URL desta rota é a própria consulta (`q`/`sql`). A
+    aplicação promete não registrar quem perguntou o quê
+    (docs/arquitetura-mcp.md §8): o acesso fica só no log da borda. Roda o
+    main() de verdade com o uvicorn.run trocado, para cobrar o argumento que
+    chega nele e não o texto do fonte."""
+    import uvicorn
+
+    chamadas = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: chamadas.append(kw))
+    servidor.main()
+    assert len(chamadas) == 1, "main() não chamou uvicorn.run uma vez"
+    assert chamadas[0].get("access_log") is False, (
+        "uvicorn.run sem access_log=False: cada GET /api/v1/consulta iria para o log "
+        "do container com IP e SQL")

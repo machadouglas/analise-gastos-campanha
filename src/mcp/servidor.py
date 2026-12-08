@@ -846,7 +846,12 @@ def main() -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    uvicorn.run(criar_app(), host=HOST, port=PORTA, log_level="info", proxy_headers=True)
+    # access_log=False: o log de acesso do uvicorn (ligado por padrão) grava o IP
+    # e a URL de cada requisição — e a URL de GET /api/v1/consulta É a consulta
+    # (`q`/`sql`). A aplicação não registra quem perguntou o quê
+    # (docs/arquitetura-mcp.md §8); o acesso fica só no log da borda.
+    uvicorn.run(criar_app(), host=HOST, port=PORTA, log_level="info", proxy_headers=True,
+                access_log=False)
 
 
 if __name__ == "__main__":
