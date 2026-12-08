@@ -290,16 +290,14 @@ Tudo no plano gratuito do Cloudflare; nenhum código próprio na borda:
   rajada bate no 429 da borda; o que passa por ela e é pesado para na fila da
   `sql` (4 vagas, "ocupado" depois de 5 s de espera) e no timeout, sem tomar
   as vagas das fichas.
-- **Logs**: a aplicação não grava log de acesso. O do uvicorn vem ligado por
-  padrão e registraria IP e URL de cada requisição — e a URL de
-  `/api/v1/consulta` é a própria consulta —, então `servidor.main()` o
-  desliga (`access_log=False`, cobrado em `tests/test_mcp_api.py`); o acesso
-  fica no log da borda (túnel/CDN). O que a aplicação escreve é boot, troca de
-  banco, falhas do poll e exceção inesperada (traceback). **Ressalva**: o SDK
-  `mcp` ainda fala em INFO — uma linha por requisição, sem conteúdo, e, quando
-  uma ferramenta falha, a mensagem do erro; a do DuckDB cita o trecho da
-  consulta que falhou. Sem IP e sem o conteúdo das chamadas que deram certo,
-  mas não é "nenhum SQL no log".
+- **Logs**: a aplicação não registra chamadas (nem SQL, nem argumentos, nem
+  IP) — só boot, troca de banco, falhas do poll e exceção inesperada
+  (traceback). O acesso fica no log da borda (túnel/CDN). Isso não é o padrão
+  das bibliotecas, são dois desligamentos em `servidor.py`, cada um com teste:
+  o log de acesso do uvicorn (`access_log=False`), que gravaria IP e URL — e a
+  URL de `/api/v1/consulta` é a própria consulta —, e os loggers do SDK `mcp`
+  em WARNING, que em INFO gravam uma linha por requisição e, quando uma
+  ferramenta falha, a mensagem do erro (a do DuckDB cita o trecho da consulta).
 - **Repositório**: nenhum arquivo versionado cita host, provedor, IP ou
   nome de máquina. Os guias de deploy são genéricos, como o da rotina.
 

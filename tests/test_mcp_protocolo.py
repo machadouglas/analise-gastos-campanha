@@ -16,6 +16,7 @@ Sem Node nem Inspector — o build da imagem roda isto.
 """
 
 import asyncio
+import logging
 import sys
 from pathlib import Path
 
@@ -162,6 +163,30 @@ def test_erro_de_execucao_vira_is_error_e_nao_erro_de_protocolo(banco):
     r = asyncio.run(_com_cliente(corpo))
     assert r.is_error is True
     assert "recusada" in r.content[0].text
+
+
+def test_log_da_aplicacao_nao_leva_o_que_foi_perguntado(banco, caplog):
+    """A aplicação não registra o que cada cliente perguntou
+    (docs/arquitetura-mcp.md §8). Em INFO o SDK grava a mensagem do erro de
+    toda ferramenta que falha, e a do DuckDB cita o trecho da consulta — por
+    isso servidor.py deixa os loggers `mcp` em WARNING. O cliente continua
+    recebendo o erro inteiro; o log do container, não."""
+    marca = "marca_que_nao_pode_ir_para_o_log"
+
+    async def corpo(c: Client):
+        certa = await c.call_tool("sql", {"consulta": f"SELECT '{marca}' AS x"})
+        errada = await c.call_tool("sql", {"consulta": f"SELECT {marca} FROM indicadores"})
+        return certa, errada
+
+    with caplog.at_level(logging.INFO):
+        certa, errada = asyncio.run(_com_cliente(corpo))
+    assert certa.is_error is False and errada.is_error is True
+    assert marca in errada.content[0].text, "o cliente deixou de receber o erro do DuckDB"
+    vazou = [r.getMessage() for r in caplog.records if marca in r.getMessage()]
+    assert not vazou, f"a consulta do cliente foi para o log: {vazou}"
+    assert not [r for r in caplog.records
+                if r.name.startswith("mcp.server") and r.levelno < logging.WARNING], (
+        "o SDK voltou a gravar uma linha por requisição")
 
 
 def test_resources_com_mime_type(banco):

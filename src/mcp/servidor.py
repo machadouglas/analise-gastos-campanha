@@ -64,6 +64,13 @@ mcp = MCPServer(
     website_url=SITE,
 )
 
+# O SDK fala em INFO a cada requisição ("Terminating session: …") e, quando uma
+# ferramenta falha, grava a MENSAGEM do erro ("Tool 'sql' failed: …") — e a do
+# DuckDB cita o trecho da consulta que o cliente mandou. A aplicação não
+# registra o que foi perguntado (docs/arquitetura-mcp.md §8): do SDK passam só
+# avisos e exceções inesperadas. O cliente continua recebendo o erro inteiro.
+logging.getLogger("mcp").setLevel(logging.WARNING)
+
 # preenchidos no boot (ver ciclo_de_vida) ou por usar_banco() nos testes
 _servico: dados.Servico | None = None
 _executor: dados.Executor | None = None
