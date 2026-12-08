@@ -8,7 +8,7 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 sys.path.insert(0, str(Path(__file__).parent))
 
-from src import agregados, analises, carga, cnpj, exportar, historico, tse, verificacao
+from src import agregados, analises, carga, cnpj, exportar, historico, privacidade, tse, verificacao
 
 
 def cmd_baixar(args):
@@ -121,7 +121,13 @@ def cmd_rotina(args):
         sys.exit(1)
 
     etapa("exportando e publicando")
-    arquivos, hashes = exportar.exportar(con)
+    try:
+        arquivos, hashes = exportar.exportar(con)
+    except privacidade.CpfCruNaPublicacao as e:
+        con.close()
+        print(f"[privacidade] FALHA {e}")
+        marco("ABORTADO: CPF cru nos arquivos exportados — NADA foi publicado")
+        sys.exit(1)
     for titulo, df in historico.resumo_mudancas(con):
         print(f"[mudancas] {titulo}: {len(df)} linhas")
     if args.sem_publicar:

@@ -18,6 +18,20 @@ def sal_cpf_de_teste(monkeypatch):
     nos testes usamos um valor fixo para os códigos pf- serem determinísticos."""
     monkeypatch.setenv(privacidade.VARIAVEL, "sal-de-teste")
 
+
+def cpf_sintetico(i: int) -> str:
+    """CPF de mentira com dígito verificador VÁLIDO, a partir de 000000001: é o
+    que os testes de privacidade usam — nunca um número copiado do dado real."""
+    d = [int(c) for c in f"{i:09d}"]
+    d.append(sum(d[k] * (10 - k) for k in range(9)) * 10 % 11 % 10)
+    d.append(sum(d[k] * (11 - k) for k in range(10)) * 10 % 11 % 10)
+    return "".join(map(str, d))
+
+
+def cpf_formatado(cpf: str, separador: str = "-") -> str:
+    return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}{separador}{cpf[9:]}"
+
+
 COLS_DESPESAS = [
     "DT_GERACAO", "HH_GERACAO", "SQ_PRESTADOR_CONTAS", "SQ_CANDIDATO",
     "NM_CANDIDATO", "NR_CANDIDATO", "SG_PARTIDO", "DS_CARGO", "SG_UF",

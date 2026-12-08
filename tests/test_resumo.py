@@ -250,3 +250,29 @@ def test_cpf_digitado_no_nome_nao_sai_no_resumo(banco):
     texto = json.dumps(resumo.gerar(banco), ensure_ascii=False)
     assert cpf not in texto
     assert not __import__("re").search(r"(?<!\d)\d{11}(?!\d)", texto)
+
+
+def test_cpf_embutido_em_nome_e_descricao_nao_sai_no_resumo(banco):
+    """O padrão que mais aparece no dado real não é o CPF no lugar do nome: é o
+    CPF DENTRO dele (razão social de MEI) e digitado na descrição. A Home lista
+    fornecedor e descrição das maiores despesas novas e das removidas."""
+    from src import privacidade
+    from tests.conftest import cpf_formatado, cpf_sintetico, inserir_receita
+    cpf, outro = cpf_sintetico(21), cpf_sintetico(22)
+    codigo = privacidade.codigo(cpf, "sal-de-teste")
+    extrair_dia(banco, "20/08/2026", despesas=[
+        {"SQ_DESPESA": "9", "VR_DESPESA_CONTRATADA": "10,00",
+         "NM_FORNECEDOR": f"FULANO DE TAL {cpf}", "NM_FORNECEDOR_RFB": "#NULO",
+         "NR_CPF_CNPJ_FORNECEDOR": "33444555000166",
+         "DS_DESPESA": f"SERVICO PRESTADO POR CPF {cpf_formatado(outro)} FONE 11987654321"}])
+    inserir_receita(banco, NM_DOADOR=f"{cpf_formatado(cpf)} FULANO", VR_RECEITA="10,00")
+    nova = resumo.gerar(banco)["novas_despesas"][0]
+    assert nova["fornecedor"] == f"FULANO DE TAL {codigo}"
+    # em texto livre o celular (11 dígitos, verificador inválido) fica como veio
+    assert nova["DS_DESPESA"] == (
+        f"SERVICO PRESTADO POR CPF {privacidade.codigo(outro, 'sal-de-teste')} FONE 11987654321")
+    extrair_dia(banco, "21/08/2026")   # tudo some -> removidas
+    texto = json.dumps(resumo.gerar(banco), ensure_ascii=False)
+    for numero in (cpf, outro, cpf_formatado(cpf), cpf_formatado(outro)):
+        assert numero not in texto
+    assert codigo in texto

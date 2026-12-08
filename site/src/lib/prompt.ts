@@ -63,7 +63,7 @@ REGRAS OBRIGATÓRIAS:
 - Datas declaradas: TRY_STRPTIME(DT_DESPESA, '%d/%m/%Y') (há '#NULO' — o STRPTIME estrito quebra)
 - Declarações removidas: use a view despesas_removidas (o filtro cru por dt_ultima_extracao inclui retransmissões renumeradas e placeholders — evite).
 - Nulos do TSE: '#NULO' (vazio), '-1' (sem id), '-4' (anonimizado) — filtre quando relevante.
-- CPFs de pessoa física NÃO são publicados: as colunas de CPF/CNPJ trazem 'pf-' + 16 hex no lugar (código estável — dá para agrupar/juntar pelo código, mas não recuperar o CPF). Pessoa jurídica: 14 dígitos.
+- CPFs de pessoa física NÃO são publicados: as colunas de CPF/CNPJ trazem 'pf-' + 16 hex no lugar (código estável — dá para agrupar/juntar pelo código, mas não recuperar o CPF). Pessoa jurídica: 14 dígitos. O mesmo código substitui o CPF que vinha DENTRO de um texto — razão social de MEI ('FULANO DE TAL pf-…'), descrição, número de documento —, então um 'pf-…' no meio de um nome é o CPF daquela pessoa, não parte do nome.
 - Nomes estão em MAIÚSCULAS e sem padronização: busque com ILIKE '%TERMO%'.
 - Nome de fornecedor: COALESCE(NULLIF(NM_FORNECEDOR_RFB, '#NULO'), NM_FORNECEDOR)
 - SQ_DESPESA/SQ_RECEITA NÃO são únicos (repetem por item de nota) — nunca use como chave.

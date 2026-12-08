@@ -23,8 +23,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from src import agregados, carga, exportar, historico, privacidade  # noqa: E402
 from src.mcp import consultas, dados, servidor  # noqa: E402
+from tests.conftest import cpf_formatado  # noqa: E402
 from tests.test_consultas_do_site import _consultas  # noqa: E402
-from tests.test_e2e_pipeline import _publicar_zip_do_dia  # noqa: E402
+from tests.test_e2e_pipeline import (  # noqa: E402
+    CELULAR,
+    CNPJ_MEI,
+    CPF_MEI,
+    CPFS_DO_CENARIO,
+    PF_PUBLICADO,
+    _publicar_zip_do_dia,
+)
 
 ANO = 2026
 CNPJ_FORNECEDOR = "11222333000144"
@@ -76,8 +84,15 @@ def _rodar(coro):
 
 
 def _sem_cpf_cru(obj) -> None:
+    """Nem como valor isolado, nem EMBUTIDO em nome ou descrição (a asserção
+    antiga só via o valor que era inteiro 11 dígitos). Os CPFs do cenário são
+    procurados como substring, com e sem máscara; a régua de texto livre pega
+    qualquer outro (o celular de 11 dígitos da descrição não é CPF e fica)."""
     texto = json.dumps(obj, ensure_ascii=False, default=str)
     assert not re.search(r'"\d{11}"', texto), "valor de 11 dígitos (CPF cru?) na resposta"
+    for cpf in CPFS_DO_CENARIO:
+        assert cpf not in texto and cpf_formatado(cpf) not in texto, "CPF do cenário na resposta"
+    assert privacidade.cpfs_crus(texto, privacidade.REGRA_TEXTO) == 0
 
 
 def test_toda_resposta_traz_versao(banco):
@@ -152,6 +167,26 @@ def test_ficha_do_fornecedor_e_privacidade(banco):
     assert pf.startswith("pf-")
     f = _rodar(servidor.ficha_fornecedor(pf))
     assert f["tipo_id"] == "pessoa_fisica_pseudonimizada" and f["cadastro_rfb"] is None
+    _sem_cpf_cru(f)
+
+    # MEI: o CPF do titular vem DENTRO da razão social, e o de terceiros na
+    # descrição — nas respostas ele já é o código pf-… da pessoa, com o resto do
+    # texto (CNPJ, celular) como veio
+    cod_mei = privacidade.codigo(CPF_MEI, "sal-de-teste")
+    f = _rodar(servidor.ficha_fornecedor(CNPJ_MEI))
+    texto = json.dumps(f, ensure_ascii=False, default=str)
+    assert f["tipo_id"] == "cnpj" and cod_mei in texto
+    _sem_cpf_cru(f)
+    linhas = _rodar(servidor.sql(
+        "SELECT NM_FORNECEDOR, NM_FORNECEDOR_RFB, DS_DESPESA FROM despesas_atual "
+        f"WHERE NR_CPF_CNPJ_FORNECEDOR = '{CNPJ_MEI}'"))["linhas"]
+    assert linhas[0]["NM_FORNECEDOR"] == f"TITULAR DE MEI {cod_mei}"
+    assert "11.222.333/0001-44 OU 11222333000144" in linhas[0]["DS_DESPESA"]
+    assert CELULAR in linhas[0]["DS_DESPESA"]
+    _sem_cpf_cru(linhas)
+    # o código que já veio publicado (com 11 dígitos dentro do hex) abre a ficha
+    f = _rodar(servidor.ficha_fornecedor(PF_PUBLICADO))
+    assert f["id"] == PF_PUBLICADO and f["tipo_id"] == "pessoa_fisica_pseudonimizada"
     _sem_cpf_cru(f)
 
     from mcp.server.mcpserver.exceptions import ToolError

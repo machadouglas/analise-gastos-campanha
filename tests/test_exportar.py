@@ -138,12 +138,73 @@ def test_alteradas_tem_uma_linha_por_declaracao_e_conta_a_ambiguidade(banco, tmp
     assert linhas == [(pytest.approx(100.0), pytest.approx(300.0), 2)]
 
 
-def test_colunas_derivadas_de_nome_sao_sensiveis():
+def test_colunas_derivadas_de_nome_seguem_a_regua_de_nome():
     """rede.contraparte, nome_contraparte das alteradas e os aliases do resumo
-    herdam o campo de nome — que às vezes traz o CPF digitado."""
+    herdam o campo de nome — que traz o CPF digitado no lugar do nome ou
+    embutido na razão social de MEI. A descrição é texto livre e tem régua
+    própria (a classificação inteira está em test_privacidade.py)."""
     from src import privacidade
     for c in ("contraparte", "contraparte_id", "nome_contraparte", "fornecedor", "doador",
-              "NM_DOADOR", "NR_DOCUMENTO_DOACAO", "NR_CPF_CNPJ_FORNECEDOR"):
-        assert privacidade.coluna_sensivel(c), c
-    for c in ("DS_DESPESA", "valor", "fornecedores_cnpj", "SQ_CANDIDATO", "hash_linha"):
-        assert not privacidade.coluna_sensivel(c), c
+              "NM_DOADOR", "NR_CPF_CNPJ_FORNECEDOR"):
+        assert privacidade.regra_da_coluna(c) == privacidade.REGRA_NOME, c
+    assert privacidade.regra_da_coluna("NR_DOCUMENTO_DOACAO") == privacidade.REGRA_DOCUMENTO
+    assert privacidade.regra_da_coluna("DS_DESPESA") == privacidade.REGRA_TEXTO
+    for c in ("SQ_CANDIDATO", "hash_linha"):
+        assert privacidade.regra_da_coluna(c) is None, c
+
+
+def test_cpf_embutido_em_nome_e_descricao_sai_com_o_codigo_da_pessoa(banco, tmp_path, monkeypatch):
+    """Razão social de MEI é "NOME + CPF", e a contraparte é o CNPJ: o CPF só
+    aparece dentro do nome. Ele vira o MESMO código que a pessoa tem quando
+    aparece como contraparte — em todos os parquet que carregam o nome."""
+    from src import agregados, privacidade
+    from tests.conftest import cpf_formatado, cpf_sintetico
+    cpf, celular = cpf_sintetico(11), "11987654321"
+    codigo = privacidade.codigo(cpf, "sal-de-teste")
+    extrair_dia(banco, "20/08/2026", despesas=[
+        {"SQ_DESPESA": "1", "NM_FORNECEDOR": f"FULANO DE TAL {cpf}",
+         "NM_FORNECEDOR_RFB": f"{cpf} FULANO DE TAL", "NR_CPF_CNPJ_FORNECEDOR": "33444555000166",
+         "DS_DESPESA": f"MILITANCIA CPF {cpf_formatado(cpf)} TEL {celular}",
+         "NR_DOCUMENTO": f"RPA{cpf}"},
+        {"SQ_DESPESA": "2", "NM_FORNECEDOR": "FULANO DE TAL", "NR_CPF_CNPJ_FORNECEDOR": cpf,
+         "DS_TIPO_FORNECEDOR": "PESSOA FÍSICA", "DS_DESPESA": "SERVICO"},
+    ])
+    agregados.materializar(banco)
+    saida = _exportados(banco, tmp_path, monkeypatch)
+
+    for arquivo in ("despesas_atual", "despesas"):
+        linha = duckdb.query(
+            "SELECT NM_FORNECEDOR, NM_FORNECEDOR_RFB, DS_DESPESA, NR_DOCUMENTO "
+            f"FROM '{(saida / f'{arquivo}.parquet').as_posix()}' WHERE SQ_DESPESA = '1'"
+        ).fetchone()
+        assert linha == (f"FULANO DE TAL {codigo}", f"{codigo} FULANO DE TAL",
+                         f"MILITANCIA CPF {codigo} TEL {celular}", f"RPA{codigo}"), arquivo
+    # o mesmo código da linha em que a pessoa É a contraparte
+    assert duckdb.query(
+        f"SELECT NR_CPF_CNPJ_FORNECEDOR FROM '{(saida / 'despesas_atual.parquet').as_posix()}' "
+        "WHERE SQ_DESPESA = '2'").fetchone() == (codigo,)
+    # a rede herda o nome (o da Receita, quando há)
+    assert duckdb.query(
+        f"SELECT contraparte FROM '{(saida / 'rede.parquet').as_posix()}' "
+        "WHERE contraparte_id = '33444555000166'").fetchall() == [(f"{codigo} FULANO DE TAL",)]
+    # e nada que foi escrito — parquet ou resumo — traz o número
+    for arquivo in saida.iterdir():
+        if arquivo.suffix == ".parquet":
+            texto = str(duckdb.query(f"SELECT * FROM '{arquivo.as_posix()}'").fetchall())
+        else:
+            texto = arquivo.read_text(encoding="utf-8")
+        assert cpf not in texto and cpf_formatado(cpf) not in texto, arquivo.name
+
+
+def test_exportacao_aborta_se_sobrar_cpf_cru(banco, tmp_path, monkeypatch):
+    """A trava lê os arquivos gerados com a implementação de referência: se a
+    expressão SQL deixar de mascarar (aqui, trocada por uma que não faz nada),
+    a exportação levanta antes de qualquer publicação."""
+    from src import privacidade
+    from tests.conftest import cpf_sintetico
+    extrair_dia(banco, "20/08/2026", despesas=[
+        {"SQ_DESPESA": "1", "NM_FORNECEDOR": f"FULANO DE TAL {cpf_sintetico(12)}"}])
+    monkeypatch.setattr(privacidade, "sql_pseudonimo", lambda coluna, sal, regra=None: coluna)
+    monkeypatch.setattr(privacidade, "pseudonimizar_json", lambda valor, sal, chave="": valor)
+    with pytest.raises(privacidade.CpfCruNaPublicacao, match="NM_FORNECEDOR"):
+        _exportados(banco, tmp_path, monkeypatch)

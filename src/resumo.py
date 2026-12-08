@@ -296,8 +296,11 @@ def _votacao(con) -> dict:
 def gerar(con) -> dict:
     # o resumo.json é público como os parquet: CPFs saem pseudonimizados (pf-…)
     pseudo_fornecedor = privacidade.sql_pseudonimo("NR_CPF_CNPJ_FORNECEDOR", privacidade.sal())
-    # o campo de NOME também pode trazer o CPF digitado (há linhas reais assim):
-    # o nome publicado passa pelo mesmo pseudônimo — só valor de 11 dígitos muda
+    # o campo de NOME também traz CPF — digitado no lugar do nome ou embutido na
+    # razão social de MEI ("NOME 12345678901"): o nome publicado passa pelo mesmo
+    # pseudônimo, que troca só o CPF e deixa o resto do texto. As consultas
+    # mascaram o que entra em GROUP BY; todo o resto (DS_DESPESA, campo novo)
+    # passa por `pseudonimizar_json` no fim desta função.
     nome_fornecedor = privacidade.sql_pseudonimo(
         "COALESCE(NULLIF(NM_FORNECEDOR_RFB,'#NULO'), NM_FORNECEDOR)", privacidade.sal())
     nome_doador = privacidade.sql_pseudonimo("NM_DOADOR", privacidade.sal())
@@ -409,7 +412,7 @@ def gerar(con) -> dict:
         GROUP BY d.SQ_CANDIDATO ORDER BY contratado DESC LIMIT 12
     """)
 
-    return {
+    return privacidade.pseudonimizar_json({
         "gerado_em": str(dt_extracao),
         # carimbo desta publicação: o site usa como cache-buster (?v=) nos
         # parquet, para ninguém misturar arquivos de publicações diferentes
@@ -427,4 +430,4 @@ def gerar(con) -> dict:
         "cota_fefc": _cota_fefc(con),
         "votacao": _votacao(con),
         "custo_por_voto": _custo_por_voto(con),
-    }
+    }, privacidade.sal())

@@ -182,6 +182,17 @@ export function Metodologia() {
           precisar do dado bruto encontra na fonte primária, o próprio TSE. CNPJs de empresas são
           dados públicos plenos e aparecem completos.
         </p>
+        <p>
+          O CPF não vem só na coluna dele: a razão social de um microempreendedor individual é
+          "nome + CPF", e quem declara também o digita em descrições e números de documento. A
+          troca vale para o CPF <strong>dentro do texto</strong> — por isso um nome pode aparecer
+          como <code>FULANO DE TAL pf-…</code>, com o mesmo código que a pessoa tem no resto da
+          base. Em nomes, toda sequência de 11 dígitos é tratada como CPF. Em texto livre
+          (descrições), onde 11 dígitos também são celular com DDD ou número de nota, a troca
+          alcança o CPF escrito com a pontuação usual e as sequências cujos dígitos verificadores
+          conferem; um CPF digitado errado e sem pontuação no meio de uma descrição pode escapar.
+          A exportação relê os arquivos antes de publicar e não publica se encontrar CPF.
+        </p>
       </Bloco>
 
       <Bloco titulo="Reprodutibilidade">

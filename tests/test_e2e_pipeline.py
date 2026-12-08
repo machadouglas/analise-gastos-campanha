@@ -26,12 +26,14 @@ import duckdb
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from src import agregados, carga, cnpj, exportar, historico, verificacao  # noqa: E402
+from src import agregados, carga, cnpj, exportar, historico, privacidade, verificacao  # noqa: E402
 from tests.conftest import (  # noqa: E402
     COLS_DESPESAS,
     COLS_RECEITAS,
     DESPESA_PADRAO,
     RECEITA_PADRAO,
+    cpf_formatado,
+    cpf_sintetico,
 )
 from tests.test_consultas_do_site import _consultas  # noqa: E402
 
@@ -82,6 +84,21 @@ DESCRICAO_ACENTUADA = 'PLACA "VOTE JÁ"; CONFECÇÃO ESPECIAL Nº 1 – D’ÁGU
 CPF_FORNECEDOR_PF = "12345678901"
 CPF_DOADOR_PF = "98765432100"
 
+# --- o CPF que NÃO está na coluna de CPF (todos sintéticos: cpf_sintetico)
+# MEI: a contraparte é o CNPJ, e o CPF do titular vem dentro da razão social
+CNPJ_MEI = "33444555000166"
+CPF_MEI = cpf_sintetico(31)
+# digitado com máscara na descrição, ao lado de tudo que NÃO pode ser tocado:
+# CNPJ com e sem máscara e um celular com DDD (11 dígitos, verificador inválido)
+CPF_NA_DESCRICAO = cpf_sintetico(32)
+CELULAR = "11987654321"
+DESCRICAO_COM_CPF = (f"MILITANCIA CPF {cpf_formatado(CPF_NA_DESCRICAO)} CNPJ 11.222.333/0001-44 "
+                     f"OU 11222333000144 FONE {CELULAR}")
+# contraparte JÁ pseudonimizada, como a prévia local recebe dos Parquet
+# publicados — e com 11 dígitos seguidos (um CPF válido!) dentro do hex do código
+PF_PUBLICADO = f"pf-abc{cpf_sintetico(33)}de"
+CPFS_DO_CENARIO = [CPF_FORNECEDOR_PF, CPF_DOADOR_PF, CPF_MEI, CPF_NA_DESCRICAO]
+
 
 def _cand(i: int) -> dict:
     """Metadados de um candidato sintético, iguais entre despesa e receita.
@@ -123,6 +140,16 @@ def _despesas_do_dia(dia: str, com_removida: bool, valor_editada: str, sq_editad
     # data ausente ('#NULO'): a régua de essência precisa tratá-la
     add(**extra, SQ_DESPESA="503", DS_DESPESA="SEM DATA", NR_DOCUMENTO="5030",
         VR_DESPESA_CONTRATADA="120,00", DT_DESPESA="#NULO")
+    # MEI: CPF do titular embutido no nome declarado e no da Receita, e outro
+    # CPF digitado com máscara na descrição
+    add(**extra, SQ_DESPESA="506", NM_FORNECEDOR=f"TITULAR DE MEI {CPF_MEI}",
+        NM_FORNECEDOR_RFB=f"{CPF_MEI} TITULAR DE MEI", NR_CPF_CNPJ_FORNECEDOR=CNPJ_MEI,
+        DS_DESPESA=DESCRICAO_COM_CPF, NR_DOCUMENTO="5060", VR_DESPESA_CONTRATADA="90,00")
+    # contraparte que já chega como código pf-… (prévia local): é átomo
+    add(**extra, SQ_DESPESA="507", NM_FORNECEDOR=f"PRESTADOR JA PUBLICADO {PF_PUBLICADO}",
+        NR_CPF_CNPJ_FORNECEDOR=PF_PUBLICADO, DS_TIPO_FORNECEDOR="PESSOA FÍSICA",
+        DS_TIPO_DOCUMENTO="Recibo", NR_DOCUMENTO="5070",
+        DS_ORIGEM_DESPESA="Despesas com pessoal", VR_DESPESA_CONTRATADA="70,00")
     # linha-placeholder do SPCE (prestação sem movimento) — não é fato
     add(**extra, SQ_DESPESA="-1", NR_CPF_CNPJ_FORNECEDOR="-1",
         NM_FORNECEDOR="#NULO", NM_FORNECEDOR_RFB="#NULO", DS_DESPESA="#NULO",
@@ -271,6 +298,12 @@ def test_pipeline_completo_do_csv_do_tse_ate_as_consultas_do_site(pipeline):
          false, 'Agências de publicidade', 'SÃO PAULO', 'XX', 10000.0,
          'SÓCIO UM', DATE '2026-08-21', NULL, NULL)
     """)
+    # o cadastro da Receita de um MEI: a razão social É "CPF + nome"
+    con.execute("""
+        INSERT INTO fornecedores VALUES
+        (?, ?, '2020-01-10', 'ATIVA', 'MEI', true, 'Serviços de panfletagem',
+         'SÃO PAULO', 'XX', 1000.0, 'TITULAR DE MEI', DATE '2026-08-21', NULL, NULL)
+    """, [CNPJ_MEI, f"{CPF_MEI} TITULAR DE MEI"])
 
     # --- o parse preservou cp1252, aspas e ';' dentro de campo
     desc = con.execute(
@@ -325,6 +358,40 @@ def test_pipeline_completo_do_csv_do_tse_ate_as_consultas_do_site(pipeline):
     assert site.execute(
         "SELECT COUNT(*) FROM receitas_atual "
         "WHERE regexp_matches(NR_CPF_CNPJ_DOADOR, '^[0-9]{11}$')").fetchone()[0] == 0
+
+    # o CPF EMBUTIDO em texto vira o código da pessoa, e só ele muda: o nome em
+    # volta, o CNPJ (com e sem máscara) e o celular da descrição ficam como vieram
+    cod_mei = privacidade.codigo(CPF_MEI, "sal-de-teste")
+    cod_descricao = privacidade.codigo(CPF_NA_DESCRICAO, "sal-de-teste")
+    for tabela in ("despesas_atual", "despesas"):
+        assert site.execute(f"""
+            SELECT NR_CPF_CNPJ_FORNECEDOR, NM_FORNECEDOR, NM_FORNECEDOR_RFB, DS_DESPESA
+            FROM {tabela} WHERE SQ_DESPESA = '506'
+        """).fetchall() == [(
+            CNPJ_MEI, f"TITULAR DE MEI {cod_mei}", f"{cod_mei} TITULAR DE MEI",
+            f"MILITANCIA CPF {cod_descricao} CNPJ 11.222.333/0001-44 OU 11222333000144 "
+            f"FONE {CELULAR}")], tabela
+    assert site.execute(
+        "SELECT razao_social FROM fornecedores WHERE cnpj = ?", [CNPJ_MEI]
+    ).fetchall() == [(f"{cod_mei} TITULAR DE MEI",)]
+    assert site.execute(
+        "SELECT DISTINCT contraparte FROM rede WHERE contraparte_id = ?", [CNPJ_MEI]
+    ).fetchall() == [(f"{cod_mei} TITULAR DE MEI",)]
+    # um código já publicado é átomo: os 11 dígitos dentro do hex não são CPF
+    assert site.execute("""
+        SELECT NR_CPF_CNPJ_FORNECEDOR, NM_FORNECEDOR FROM despesas_atual WHERE SQ_DESPESA = '507'
+    """).fetchall() == [(PF_PUBLICADO, f"PRESTADOR JA PUBLICADO {PF_PUBLICADO}")]
+    assert site.execute(
+        "SELECT COUNT(*) FROM rede WHERE contraparte_id = ?", [PF_PUBLICADO]).fetchone()[0] == 1
+    # e a varredura que não depende de régua nenhuma: nenhum CPF do cenário, com
+    # ou sem máscara, em arquivo algum do que seria publicado
+    for a in arquivos:
+        if a.suffix == ".parquet":
+            texto = str(site.execute(f"SELECT * FROM {a.stem}").fetchall())
+        else:
+            texto = a.read_text(encoding="utf-8")
+        for cpf in CPFS_DO_CENARIO:
+            assert cpf not in texto and cpf_formatado(cpf) not in texto, a.name
 
     # placeholder fora; itens idênticos agregados com o valor multiplicado
     assert site.execute(

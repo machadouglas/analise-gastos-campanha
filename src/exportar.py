@@ -6,8 +6,10 @@ DuckDB, sem baixar o repositório:
     SELECT * FROM 'https://github.com/<repo>/releases/download/dados/despesas.parquet'
 
 Antes de publicar, CPFs de pessoas físicas viram códigos pf-… determinísticos
-(src/privacidade.py) — o banco local fica intacto; só a publicação é
-pseudonimizada.
+(src/privacidade.py) — inclusive os que vêm embutidos em nome, descrição e
+número de documento. O banco local fica intacto; só a publicação é
+pseudonimizada, e a exportação termina relendo o que gerou: CPF cru em qualquer
+arquivo aborta antes de publicar (`privacidade.conferir_publicacao`).
 """
 
 import hashlib
@@ -91,6 +93,10 @@ def exportar(con) -> tuple[list[Path], dict[str, str]]:
     Retorna (arquivos, hashes-por-nome). O hash de cada parquet vai também
     dentro do resumo.json (chave "arquivos") — é o cache-buster por arquivo do
     site: só o que mudou é rebaixado pelos visitantes.
+
+    Levanta `privacidade.CpfCruNaPublicacao` se algum arquivo gerado ainda
+    trouxer CPF cru: quem chama (rotina, `exportar --publicar`, prévia) não
+    chega a publicar nem a copiar nada.
     """
     sal_cpf = privacidade.sal()
     DIR_EXPORT.mkdir(parents=True, exist_ok=True)
@@ -141,6 +147,10 @@ def exportar(con) -> tuple[list[Path], dict[str, str]]:
     destino.write_text(json.dumps(conteudo, ensure_ascii=False), encoding="utf-8")
     print(f"[exportado] {destino} ({destino.stat().st_size / 1e3:.0f} kB)")
     gerados.append(destino)
+    # a trava: confere os ARQUIVOS (não as consultas) com a implementação de
+    # referência da régua — coluna nova que escapou, ou bug na expressão SQL,
+    # para aqui e não no release
+    privacidade.conferir_publicacao(con, gerados)
     return gerados, hashes
 
 
