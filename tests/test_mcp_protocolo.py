@@ -122,9 +122,17 @@ def test_tools_list_tem_schema_e_anotacoes_de_leitura(banco):
 
     tools = asyncio.run(_com_cliente(corpo))
     nomes = {t.name for t in tools}
-    assert {"buscar_candidato", "ficha_candidato", "ficha_fornecedor", "ficha_partido",
-            "fora_da_curva", "declaracoes_removidas", "fornecedores_compartilhados",
-            "sem_nota", "gastos_por_categoria", "visao_geral", "sql"} <= nomes
+    # as 17 de src/mcp/servidor.py (16 prontas + sql), por igualdade: com `<=` a
+    # lista parou nas 11 primeiras e seis ferramentas entraram sem ser cobradas aqui
+    esperadas = {"buscar_candidato", "ficha_candidato", "ficha_fornecedor", "ficha_partido",
+                 "fora_da_curva", "declaracoes_removidas", "fornecedores_compartilhados",
+                 "sem_nota", "custo_por_voto", "gastos_por_categoria", "visao_geral",
+                 "notas_fora_do_preco", "candidatos_conectados", "buscar_fornecedor",
+                 "fornecedores_por_cadastro", "novidades", "sql"}
+    assert len(tools) == len(nomes), "tools/list devolveu nome repetido"
+    assert nomes == esperadas, (
+        f"faltam no tools/list: {sorted(esperadas - nomes)}; "
+        f"sem cobrança neste teste: {sorted(nomes - esperadas)}")
     for t in tools:
         assert t.description and len(t.description) > 40, t.name
         assert t.input_schema.get("type") == "object", t.name

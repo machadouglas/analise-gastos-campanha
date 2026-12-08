@@ -521,6 +521,21 @@ def test_mcp_ferramentas_listadas_no_site_sao_as_do_servidor():
         f"faltam no site: {no_servidor - no_site}; sobram no site: {no_site - no_servidor}")
 
 
+def test_mcp_instructions_citam_todas_as_ferramentas():
+    """O preâmbulo das instructions diz ao modelo quando usar cada ferramenta;
+    ferramenta nova em src/mcp/servidor.py que não entra ali existe no
+    tools/list mas o modelo não é orientado a usá-la (`novidades` e
+    `fornecedores_por_cadastro` ficaram de fora até 08/12/2026)."""
+    from src.mcp import esquema
+
+    servidor = (RAIZ / "src" / "mcp" / "servidor.py").read_text(encoding="utf-8")
+    no_servidor = set(re.findall(r"@mcp\.tool\([^)]*\)\s*async def (\w+)\(", servidor))
+    assert no_servidor, "nenhuma ferramenta encontrada em servidor.py (mudou o decorator?)"
+    faltam = {nome for nome in no_servidor
+              if not re.search(rf"(?<![\w.]){nome}(?!\w)", esquema.PREAMBULO)}
+    assert not faltam, f"as instructions do MCP não citam: {sorted(faltam)}"
+
+
 def test_busca_de_candidato_cobre_o_nome_de_urna_nos_dois_lados():
     """sqlBuscaCandidatos (site) e sql_buscar_candidato (MCP) partem do REGISTRO
     e casam pelos dois nomes.
