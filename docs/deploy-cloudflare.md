@@ -18,8 +18,9 @@ pico (limite por IP, e os IPs de saída dos Workers são compartilhados): a Func
 uma **cópia de reserva** de cada arquivo completo por 7 dias e a serve (marcada com
 `X-Radar-Copia`) quando o upstream falha; o site ainda tenta o `resumo.json` duas vezes
 e, com a API configurada, lê a versão do dado de `/api/v1/resumo` se a Function não
-responder. Leituras parciais (`Range`, as do DuckDB-WASM) não têm reserva: 206 não é
-cacheável.
+responder. Leituras parciais (`Range`, as do DuckDB-WASM) têm a mesma reserva: o que fica
+guardado é sempre o arquivo inteiro (200), e a Cache API o fatia em 206 a cada pedido —
+na cópia normal e na de reserva (`site/functions/dados/[arquivo].js`).
 
 ## Publicando
 

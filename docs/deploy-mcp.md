@@ -96,11 +96,15 @@ tests/test_mcp_*.py
 
 ## 3. Cloudflare: borda
 
-- **Rate Limiting** (Security → WAF → Rate limiting rules), uma regra para
-  o hostname do MCP: ex.: 60 requisições/min por IP, ação Block por 1 min.
+- **Rate Limiting** (Security → WAF → Rate limiting rules): o plano gratuito
+  dá **uma** regra, e ela é a do §6 — os dois hostnames (`mcp.<domínio>` e
+  `api.<domínio>`) na mesma expressão, 200 requisições por 10 s por IP, Block
+  pela duração mínima. Este item dizia "60 requisições/min só no hostname do
+  MCP": é a regra de antes da rota do site, e as duas não coexistem.
 - **WAF gerenciado** gratuito ligado.
-- Sem cache na borda: MCP é POST JSON-RPC. O cache é no processo. (A rota do
-  site é outra história — §6.)
+- Sem cache na borda: MCP é POST JSON-RPC. Também não há cache de respostas
+  no processo — cada chamada consulta o DuckDB local. (A rota do site é outra
+  história — §6.)
 
 ## 4. Conferindo
 
@@ -194,8 +198,10 @@ e some da faixa até 5 minutos depois de o container voltar.
 
 ## Observações
 
-- O container roda como usuário sem privilégio (uid 10001) e só tem `GH_REPO`
-  no ambiente. Não existe token, sal de CPF nem acesso ao banco da extração.
+- O container roda como usuário sem privilégio (uid 10001) e não tem segredo
+  no ambiente: a imagem define `RADAR_GIT_SHA`, `PYTHONUNBUFFERED` e
+  `MCP_DIR_CACHE`, e `GH_REPO` e os limites `MCP_*` são opcionais (§2). Não
+  existe token, sal de CPF nem acesso ao banco da extração.
 - Quando a rotina publica um release novo, o MCP percebe em até 5 minutos
   (`MCP_INTERVALO`) e troca o banco inteiro sem reiniciar; `versao_dado` muda
   na resposta seguinte. O site costuma perceber antes (o `resumo.json` dele

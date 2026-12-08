@@ -16,6 +16,13 @@ https://github.com/settings/personal-access-tokens/new com:
 
 Nada além disso — se o token vazar, o estrago fica limitado a este repo.
 
+"Este repo" inclui a produção: `Contents: Read and write` também permite
+**push de código**, e a `main` é o que dispara os deploys automáticos (o
+servidor MCP e o site). Proteja a `main` com branch protection ou um ruleset
+que exija pull request, sem exceção para administradores (o token age em nome
+de quem o criou): um token vazado deixa de chegar à produção com um push
+direto, e a publicação nos releases, que não passa por branch, segue igual.
+
 ## 2. Aplicação no Coolify
 
 1. **+ New → Application → Public Repository** (ou GitHub App, se conectado) e

@@ -81,6 +81,16 @@ o túnel sem citar infra de ninguém.
    monta um banco **novo** em paralelo e troca a conexão de forma atômica.
    Consultas em andamento terminam no banco antigo.
 
+O que o poll compara é o **mapa de md5 por Parquet** que vem dentro do
+`resumo.json` (`arquivos`) contra o md5 medido dos arquivos que o banco atual
+carregou (`Servico.verificar` em `src/mcp/dados.py`) — não o md5 do próprio
+`resumo.json`. Consequência: um release que mude **só** o `resumo.json` (mesmos
+Parquet) não dispara troca. O processo segue com o resumo que baixou junto do
+banco atual — `visao_geral`, `radar://resumo`, `/api/v1/resumo` e o
+`publicado_em` — até um Parquet mudar ou o container reiniciar; nesse
+intervalo o `v` que o site manda é mais novo que o do banco, e a rota do site
+responde `no-store` (§12).
+
 Não há recomputação de agregados: `indicadores`, `rede`, `benchmark_*`,
 `despesas_atual`, `despesas_removidas` etc. já chegam prontos do release
 (`src/exportar.py`). O MCP carrega os arquivos como tabelas e **não define
@@ -148,16 +158,21 @@ da extração) e `versao_codigo` (commit) em toda resposta.
 |---|---|---|---|
 | `buscar_candidato` | `nome` (parcial ou número de urna), `uf?`, `cargo?`, `partido?`, `limite?` (20, até 100) | candidatos (SQ, nome, urna, número, cargo, partido, UF, totais) | `candidatos` ⋈ `indicadores` |
 | `ficha_candidato` | `sq_candidato` | scorecard, sinais fora da curva, maiores fornecedores, composição da receita, declarações removidas/corrigidas | `indicadores`, `benchmark_indicadores`, `rede`, `despesas_removidas`, `despesas_alteradas` |
+| `buscar_fornecedor` | `nome` (parcial ou CNPJ), `uf?`, `limite?` (20, até 100) | contrapartes nos dois papéis (fornecedor e doador): `id` da ficha, nome, candidatos, UFs, total | `despesas_atual` ∪ `receitas_atual` |
 | `ficha_fornecedor` | `id` (CNPJ ou `pf-…`) | cadastro RFB (se CNPJ), candidatos atendidos, totais, flags 12/13 | `fornecedores`, `despesas_atual` |
 | `ficha_partido` | `sigla`, `uf?` | totais, candidatos, fundos públicos, fornecedores compartilhados, cota do FEFC | `despesas_atual`, `receitas_atual`, `cota_fefc` |
-| `fora_da_curva` | `sinal?`, `uf?`, `cargo?`, `limite?` | candidatos acima do p95 do grupo, por métrica | `indicadores` ⋈ `benchmark_indicadores` |
-| `declaracoes_removidas` | `uf?`, `cargo?`, `sq_candidato?`, `tipo` (despesa/receita) | declarações que saíram do ar de verdade | `despesas_removidas` / `receitas_removidas` |
-| `fornecedores_compartilhados` | `uf?`, `cargo?`, `partido?`, `minimo_candidatos?` | fornecedores atendendo N+ candidatos | `despesas_atual` |
-| `sem_nota` | `uf?`, `cargo?`, `partido?` | quem mais gasta sem documento fiscal onde a nota é a norma, com o p95 do grupo | `indicadores` ⋈ `benchmark_indicadores` |
+| `fora_da_curva` | `sinal?`, `uf?`, `cargo?`, `partido?`, `limite?` | candidatos acima do p95 do grupo, por métrica | `indicadores` ⋈ `benchmark_indicadores` |
+| `notas_fora_do_preco` | `uf?`, `cargo?`, `partido?`, `sq_candidato?`, `categoria?` (ao menos um recorte), `limite?` (30, até 200) | notas acima do p95 de preço da própria categoria, com mediana, p95, tamanho do grupo e `vezes_o_p95` | `despesas_atual` ⋈ `benchmark_precos` |
+| `candidatos_conectados` | `sq_candidato`, `niveis?` (2, até 3), `tipos?` (despesa/doacao/doacao_originaria), `max_candidatos_por_contraparte?` (20), `limite?` (50, até 200) | candidatos ligados por contrapartes compartilhadas, no nível mais curto, com `por_meio_de`; `contrapartes_ignoradas` (as tratadas como infraestrutura) | `rede` |
+| `declaracoes_removidas` | `tipo` (despesa/receita), `uf?`, `cargo?`, `partido?`, `sq_candidato?`, `limite?` | declarações que saíram do ar de verdade | `despesas_removidas` / `receitas_removidas` |
+| `novidades` | `tipo` (despesa/receita), `desde?` (data ISO; sem ela, só a extração mais recente), `uf?`, `cargo?`, `partido?`, `sq_candidato?`, `limite?` (30, até 500) | declarações que ENTRARAM da extração `desde` em diante, mais o `resumo` com os totais do recorte inteiro | `despesas_atual` / `receitas_atual` (`dt_primeira_extracao`) |
+| `fornecedores_compartilhados` | `uf?`, `cargo?`, `partido?`, `minimo_candidatos?`, `limite?` | fornecedores atendendo N+ candidatos | `despesas_atual` |
+| `fornecedores_por_cadastro` | `uf?`, `cargo?`, `partido?`, `situacao?` (texto parcial), `aberto_apos?` (data ISO), `limite?` (30, até 200) | fornecedores do recorte com o cadastro da Receita (situação e a anterior, abertura, porte, MEI, capital, CNAE) e a `cobertura` (CNPJs do recorte já consultados) | `despesas_atual` ⋈ `fornecedores` |
+| `sem_nota` | `uf?`, `cargo?`, `partido?`, `limite?` | quem mais gasta sem documento fiscal onde a nota é a norma, com o p95 do grupo | `indicadores` ⋈ `benchmark_indicadores` |
 | `custo_por_voto` | `uf?`, `cargo?`, `partido?`, `ordem?` (maior_custo/menor_custo/mais_votos/maior_gasto), `so_eleitos?`, `limite?` | gasto por voto do 1º turno, parcelas pública e própria, resultado, mediana e p95 do grupo | `indicadores` ⋈ `benchmark_indicadores` (de `votos`) |
-| `gastos_por_categoria` | `uf?`, `cargo?`, `partido?`, `categoria?` | total por tipo de despesa, com a mediana nacional do preço por nota | `despesas_atual`, `benchmark_precos` |
+| `gastos_por_categoria` | `uf?`, `cargo?`, `partido?`, `categoria?`, `limite?` | total por tipo de despesa, com a mediana nacional do preço por nota | `despesas_atual`, `benchmark_precos` |
 | `visao_geral` | — | totais do dia, mudanças desde a última extração, série, destaques | `resumo.json` |
-| `sql` | `consulta` | linhas (máx. 500) ou erro explicativo | banco inteiro, leitura |
+| `sql` | `consulta`, `limite?` | linhas (máx. 500) ou erro explicativo | banco inteiro, leitura |
 
 As ferramentas curadas reutilizam as consultas do site (`site/src/lib/
 consultas.ts`), reescritas em Python em `src/mcp/consultas.py`; o teste de
@@ -226,8 +241,14 @@ Tudo no plano gratuito do Cloudflare; nenhum código próprio na borda:
 
 - **DNS** de `mcp.<domínio>` apontando para o túnel (registro gerenciado
   pelo próprio túnel). TLS terminado na borda.
-- **Rate limit** por IP (uma regra de Rate Limiting, incluída no plano):
-  ex.: 60 chamadas/min. Público e anônimo, como o site.
+- **Rate limit** por IP: **uma** regra de Rate Limiting (é o que o plano
+  gratuito inclui), cobrindo os dois hostnames — `mcp.<domínio>` e o
+  `api.<domínio>` da rota do site (§12) —, com **200 requisições por 10 s** e
+  bloqueio pela duração mínima. O número é dimensionado pela navegação do
+  site (uma ficha dispara ~16 GETs); no MCP, 200 chamadas em 10 s não é uso,
+  é loop. A versão anterior deste documento falava em 60/min só no hostname
+  do MCP: com uma regra só as duas são excludentes, e vale esta. Passo a
+  passo em [deploy-mcp.md](deploy-mcp.md) §6. Público e anônimo, como o site.
 - **WAF gerenciado** gratuito ligado; nada além do padrão.
 - **Sem cache na borda**: MCP é POST JSON-RPC, o CDN não cacheia. Não há
   cache de respostas no processo: cada chamada consulta o DuckDB local (dado
@@ -251,19 +272,34 @@ Tudo no plano gratuito do Cloudflare; nenhum código próprio na borda:
 ## 8. Segurança e privacidade
 
 - **Dado**: só Parquet publicados (`pf-…`). Nenhum sal, token ou CPF entra
-  no container. Variáveis de ambiente: `GH_REPO` e nada mais.
+  no container. Variáveis de ambiente: **nenhuma é segredo**. A imagem define
+  `RADAR_GIT_SHA` (o commit, para `versao_codigo`), `PYTHONUNBUFFERED` e
+  `MCP_DIR_CACHE`; `GH_REPO` (num fork) e os limites `MCP_*` são opcionais
+  (`src/mcp/servidor.py`).
 - **Processo**: usuário sem privilégio (uid 10001, como o `Dockerfile` da
-  rotina), sem volume, sem `gh`, sem `curl_cffi`, sem chave nenhuma.
+  rotina), sem volume, sem `gh`, sem chave nenhuma. A imagem
+  (`Dockerfile.mcp`) instala o `requirements.txt` inteiro — `curl_cffi`
+  incluído, que o servidor não importa: o release é baixado com `urllib`
+  (`src/publicado.py`) — e o `curl`, que o health check usa.
 - **Rede de saída**: só o release. O DuckDB não consegue abrir URL
   (`enable_external_access=false`).
 - **Rede de entrada**: só pelo túnel; o host não tem porta pública. Mesmo
   que outro serviço do host seja comprometido, o container da rotina não
   escuta em porta alguma.
-- **Abuso**: rate limit na borda + semáforo + timeout. Um modelo em loop
-  bate no 429 antes de encher a fila.
-- **Logs**: a aplicação não registra chamadas (nem SQL, nem argumentos, nem
-  IP) — só boot, troca de banco e falhas do poll. O acesso fica no log da
-  borda (túnel/CDN).
+- **Abuso**: rate limit na borda (§6) + filas separadas + timeout (§5). Uma
+  rajada bate no 429 da borda; o que passa por ela e é pesado para na fila da
+  `sql` (4 vagas, "ocupado" depois de 5 s de espera) e no timeout, sem tomar
+  as vagas das fichas.
+- **Logs**: a aplicação não grava log de acesso. O do uvicorn vem ligado por
+  padrão e registraria IP e URL de cada requisição — e a URL de
+  `/api/v1/consulta` é a própria consulta —, então `servidor.main()` o
+  desliga (`access_log=False`, cobrado em `tests/test_mcp_api.py`); o acesso
+  fica no log da borda (túnel/CDN). O que a aplicação escreve é boot, troca de
+  banco, falhas do poll e exceção inesperada (traceback). **Ressalva**: o SDK
+  `mcp` ainda fala em INFO — uma linha por requisição, sem conteúdo, e, quando
+  uma ferramenta falha, a mensagem do erro; a do DuckDB cita o trecho da
+  consulta que falhou. Sem IP e sem o conteúdo das chamadas que deram certo,
+  mas não é "nenhum SQL no log".
 - **Repositório**: nenhum arquivo versionado cita host, provedor, IP ou
   nome de máquina. Os guias de deploy são genéricos, como o da rotina.
 
@@ -311,7 +347,7 @@ src/mcp/
   consultas.py    # SQL das ferramentas curadas (espelho de consultas.ts)
   api.py          # rota do site: GET /api/v1/consulta e /api/v1/resumo (§12)
   esquema.py      # instructions = trecho do prompt.ts do site
-Dockerfile.mcp    # python:3.12-slim + duckdb + mcp; sem gh; ARG SOURCE_COMMIT; uid 10001
+Dockerfile.mcp    # python:3.12-slim + requirements.txt + requirements-mcp.txt + curl; sem gh; ARG SOURCE_COMMIT; uid 10001
 tests/
   test_mcp_gate.py        # statements aceitos/recusados, timeout, LIMIT, bytes
   test_mcp_api.py         # rota do site: formato, cache por versão, CORS, 4xx/5xx,
@@ -343,7 +379,7 @@ tests/
    os guarda-corpos, testes, `Dockerfile.mcp`, `versao_codigo`. Validar com
    clientes MCP reais apontando para localhost.
 3. **Deploy** — aplicação nova na plataforma do host (mesmo repositório,
-   `Dockerfile.mcp`, sem volume, só `GH_REPO`), hostname `mcp.<domínio>` no
+   `Dockerfile.mcp`, sem volume, sem segredo), hostname `mcp.<domínio>` no
    túnel, regra de rate limit. `docs/deploy-mcp.md` genérico.
 4. **Publicação** — bloco "Conecte sua IA" na página Consultar, README,
    registro no MCP Registry (`server.json`).
@@ -369,8 +405,12 @@ simultâneos) — e isso **sem** cache, que é o ponto do desenho:
   Cloudflare cachear a resposta como imutável e servir os *hits* sem tocar no
   host. Hostname próprio (`api.<domínio>`) em vez de Pages Function: uma
   Function conta invocação mesmo respondendo do cache (100 mil/dia no plano
-  gratuito), e a rota do MCP tem rate limit de 60/min por IP, que um leitor
-  normal (15 GETs por ficha) estouraria.
+  gratuito). O rate limit deixou de ser motivo para separá-lo do
+  `mcp.<domínio>`: a justificativa original (60/min por IP no hostname do
+  MCP, que um leitor normal estouraria com ~16 GETs por ficha) caiu quando a
+  regra única passou a cobrir os dois hostnames com 200 requisições por 10 s
+  (§6). O que o hostname próprio ainda separa é a Cache Rule, que vale só
+  para `api.<domínio>` ([deploy-mcp.md](deploy-mcp.md) §6).
 - **Contingência no cliente** (`site/src/lib/dados.ts`): 5xx, rede ou 4 s sem
   resposta → importa o `duckdb.ts` sob demanda, roda o mesmo SQL e gruda por
   5 min. 400 (SQL recusado, coluna ausente) propaga: é erro da consulta, e o
@@ -392,7 +432,10 @@ container pode ser desligado (site 100% estático, `consultas.ts` aposentado).
 
 - **Domínio**: dedicado ao MCP, na conta Cloudflare (registrado lá ou com
   os nameservers lá, para o túnel gerenciar o DNS).
-- **Limites iniciais** (60/min por IP, 10 s de timeout, 500 linhas, 200 KB,
-  8 consultas simultâneas): chutes razoáveis, para ajustar com a medição.
+- **Limites iniciais** (10 s de timeout, 500 linhas, 200 KB, 8 consultas
+  simultâneas nas ferramentas curadas e 4 na `sql`): chutes razoáveis, para
+  ajustar com a medição. O rate limit já passou por ela: 200 requisições por
+  10 s por IP, na regra única dos dois hostnames (§6) — 100 por 10 s bloqueou
+  navegação normal em 08/09/2026 ([deploy-mcp.md](deploy-mcp.md) §6).
 - **Idioma das descrições das ferramentas**: português (público-alvo), com
   o esquema em inglês onde o TSE já usa siglas.

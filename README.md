@@ -74,7 +74,7 @@ Clientes que falam [MCP](https://modelcontextprotocol.io) — Claude, ChatGPT, C
 https://mcp.radardosgastos.com.br/mcp
 ```
 
-Ferramentas: `buscar_candidato`, `ficha_candidato`, `ficha_fornecedor`, `ficha_partido`, `fora_da_curva`, `declaracoes_removidas`, `fornecedores_compartilhados`, `sem_nota`, `gastos_por_categoria`, `visao_geral` e `sql` (DuckDB, só leitura). As fichas devolvem o que o site mostra, com as mesmas regras; toda resposta traz a data do dado e a versão do código. O servidor lê só os Parquet publicados (`src/mcp/`, [arquitetura](docs/arquitetura-mcp.md), [deploy](docs/deploy-mcp.md)).
+Ferramentas (16 prontas e a `sql` livre): `buscar_candidato`, `buscar_fornecedor`, `ficha_candidato`, `ficha_fornecedor`, `ficha_partido`, `fora_da_curva`, `notas_fora_do_preco`, `candidatos_conectados`, `declaracoes_removidas`, `novidades`, `fornecedores_compartilhados`, `fornecedores_por_cadastro`, `sem_nota`, `custo_por_voto`, `gastos_por_categoria`, `visao_geral` e `sql` (DuckDB, só leitura). As fichas devolvem o que o site mostra, com as mesmas regras; toda resposta traz a data do dado e a versão do código. O servidor lê só os Parquet publicados (`src/mcp/`, [arquitetura](docs/arquitetura-mcp.md), [deploy](docs/deploy-mcp.md)).
 
 ## Estrutura
 
